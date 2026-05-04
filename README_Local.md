@@ -52,6 +52,7 @@ fix, drop the commit on the next rebase.
 | 7 | `Add pre-commit hook enforcing ScopedMemoryClient boundary` | `.pre-commit-config.yaml`, `scripts/check_scoped_client_boundary.py` | Local-only enforcement: prevents direct `memory_client.<method>(...)` calls in `mcp_server.py` and `routers/memories.py`. |
 | 8 | `Force LF line endings on shell scripts and Dockerfiles` | `.gitattributes`, `openmemory/ui/entrypoint.sh` | Windows checkout used to give the UI image a CRLF entrypoint, which fails inside the Linux container with `exec: no such file or directory`. Upstream PR candidate. |
 | 9 | `Persist SQLite DB on a named volume so it survives image rebuilds` | `openmemory/docker-compose.yml` | Without this, the prod compose silently dropped the SQLite DB on every `docker compose build && up` because the source bind mount was the only thing keeping the file alive. Local-only. |
+| 10 | `Add all-users (admin) view via empty-user_id sentinel` | `openmemory/api/app/routers/memories.py`, `openmemory/api/tests/test_memories_router.py`, `openmemory/ui/components/UserSelector.tsx`, `openmemory/ui/app/memories/components/CreateMemoryDialog.tsx` | Lets the Web UI show a multi-user view from a single OpenMemory instance. Read-only memory endpoints accept empty `user_id`; create/delete remain strictly scoped. Upstream PR candidate. |
 
 Standing rule: **every commit on `local` either has an upstream PR open or has
 a recorded reason it can't be upstreamed.** Patches are debt, not assets.
@@ -266,17 +267,42 @@ exposes this as a first-class facet:
   stats) to re-fetch under the new scope. The selection persists in
   `localStorage` under the key `openmemory.activeUserId`.
 
-### Out of scope (for now)
+### All-users (admin) view — the empty-`user_id` sentinel
 
-An "All users" admin view is intentionally not offered. The current REST
-endpoints all require a `user_id` query param, so multi-user aggregation
-would require either:
+The combobox pins a **"All users (admin view)"** item at the top. Selecting
+it dispatches `setUserId('')`. Read-only listing endpoints interpret an
+empty (or omitted) `user_id` as "no per-user scope" and return memories
+across every user:
 
-* dedicated unscoped endpoints (a security/design change), or
-* client-side fan-out (one request per known `user_id`, then merge).
+| Endpoint | Empty `user_id` | Non-empty unknown `user_id` |
+|---|---|---|
+| `GET /api/v1/memories/` | merged across users | 404 |
+| `GET /api/v1/memories/categories` | merged across users | 404 |
+| `POST /api/v1/memories/filter` | merged across users | 404 |
+| `GET /api/v1/memories/{id}/related` | merged across users | 404 |
 
-If you need this, file it as a separate patch and treat it as a backend +
-frontend feature, not a UI-only addition.
+Endpoints that **stay scoped** even in all-users mode (they need an owner
+or perform destructive work):
+
+| Endpoint | Behavior with empty `user_id` |
+|---|---|
+| `POST /api/v1/memories/` (create) | UI disables the trigger with a tooltip; the API still requires an owner. |
+| `DELETE /api/v1/memories/` (delete) | Strictly per-user; UI does not invoke this in all-users mode. |
+| MCP tools (`add_memories`, `search_memory`, …) | Out of scope — the SSE URL carries the `user_id` for every MCP request. |
+
+The all-users view is **a SQL-side concept only**. It never reaches mem0's
+vector store, because vector ops are inherently per-user. `ScopedMemoryClient`
+continues to reject empty `user_id` at construction time
+(`tests/test_memories_router.py::test_scoped_client_still_rejects_empty_user_id_after_sentinel_added`
+guards this), so a future refactor cannot accidentally widen the wrapper
+boundary.
+
+### Why empty string
+
+* It's already a falsy value, so each filter site reads as
+  `if user_id: query = query.filter(...)` — no magic constants.
+* URL params handle it natively (`?user_id=` and an omitted param both work).
+* `localStorage` and the redux store don't need a separate "is unset" flag.
 
 ---
 
