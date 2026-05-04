@@ -6,8 +6,11 @@ services:
     volumes:
       - mem0_storage:/mem0/storage
   openmemory-mcp:
-    image: mem0/openmemory-mcp
-    build: api/
+    image: mem0/openmemory-mcp:local
+    build:
+      context: api/
+      args:
+        GIT_REV: ${GIT_REV:-unknown}
     environment:
       - USER
       - API_KEY
@@ -17,10 +20,7 @@ services:
       - mem0_store
     ports:
       - "8765:8765"
-    volumes:
-      - ./api:/usr/src/openmemory
-    command: >
-      sh -c "uvicorn main:app --host 0.0.0.0 --port 8765 --reload --workers 4"
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8765", "--workers", "4"]
   openmemory-ui:
     build:
       context: ui/

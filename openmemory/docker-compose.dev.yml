@@ -1,0 +1,5 @@
+services:
+  openmemory-mcp:
+    volumes:
+      - ./api:/usr/src/openmemory
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8765", "--reload", "--workers", "4"]
