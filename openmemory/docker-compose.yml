@@ -11,15 +11,22 @@ services:
       context: api/
       args:
         GIT_REV: ${GIT_REV:-unknown}
+    env_file:
+      - api/.env
     environment:
       - USER
       - API_KEY
-    env_file:
-      - api/.env
+      - DATABASE_URL=sqlite:////var/lib/openmemory/openmemory.db
     depends_on:
       - mem0_store
     ports:
       - "8765:8765"
+    volumes:
+      # Persist the SQLite database in a named volume so it survives image
+      # rebuilds. Source code stays baked in the image; only the DB lives
+      # outside. See README_Local.md §"Persistence" for migrating an existing
+      # ./api/openmemory.db into this volume.
+      - openmemory_db:/var/lib/openmemory
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8765", "--workers", "4"]
   openmemory-ui:
     build:
@@ -34,3 +41,4 @@ services:
 
 volumes:
   mem0_storage:
+  openmemory_db:
